@@ -1,0 +1,129 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Markdown styles for chat bubbles ─────────────────────── */
+
+.hr-md > * + * {
+  margin-top: 0.5rem;
+}
+
+.hr-md h1,
+.hr-md h2,
+.hr-md h3,
+.hr-md h4 {
+  font-weight: 700;
+  margin-top: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.hr-md h1 { font-size: 1.05rem; }
+.hr-md h2 { font-size: 1rem; }
+.hr-md h3 { font-size: 0.92rem; color: #1f2937; }
+.hr-md h4 { font-size: 0.88rem; }
+
+.hr-md p {
+  margin: 0.25rem 0;
+  line-height: 1.55;
+}
+
+.hr-md strong {
+  font-weight: 600;
+  color: #111827;
+}
+
+.hr-md em {
+  font-style: italic;
+}
+
+.hr-md ul,
+.hr-md ol {
+  margin: 0.25rem 0 0.25rem 1.1rem;
+  padding: 0;
+}
+
+.hr-md ul {
+  list-style-type: disc;
+}
+
+.hr-md ol {
+  list-style-type: decimal;
+}
+
+.hr-md li {
+  margin: 0.15rem 0;
+  line-height: 1.5;
+}
+
+.hr-md blockquote {
+  border-left: 3px solid #d1d5db;
+  padding-left: 0.5rem;
+  margin: 0.4rem 0;
+  color: #6b7280;
+  font-style: italic;
+}
+
+.hr-md code {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 0.85em;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, monospace;
+}
+
+.hr-md pre {
+  background: #1f2937;
+  color: #f3f4f6;
+  padding: 8px 10px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.hr-md pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.hr-md a {
+  color: #2563eb;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.hr-md a:hover {
+  color: #1d4ed8;
+}
+
+.hr-md table {
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  font-size: 0.82rem;
+  width: 100%;
+}
+
+.hr-md th,
+.hr-md td {
+  border: 1px solid #e5e7eb;
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.hr-md th {
+  background: #f9fafb;
+  font-weight: 600;
+  color: #374151;
+}
+
+.hr-md tr:nth-child(even) td {
+  background: #fafafa;
+}
+
+.hr-md hr {
+  border: none;
+  border-top: 1px solid #e5e7eb;
+  margin: 0.6rem 0;
+}

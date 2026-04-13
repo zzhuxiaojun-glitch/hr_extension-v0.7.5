@@ -1,0 +1,126 @@
+# GitLab CI/CD for hr_bot/hr_extension
+# - test stage: typecheck + bun test (every push)
+# - build stage: wxt zip on main and tags
+# - release stage: upload zip to GitLab Releases on version tags
+
+image: oven/bun:1
+
+stages:
+  - test
+  - build
+  - release
+
+variables:
+  BUN_INSTALL_CACHE_DIR: .bun-cache
+
+# 共享 hr_backend 的 project runner（runner ID 4，tag: hr_backend_runner）
+# Runner 是 shell executor，跑在一台用 mise 管理工具版本的机器上。默认 bash
+# 的 PATH 不包含 mise shims，所以每个 job 必须先让 mise 激活，否则 `bun install`
+# 会报 `bun: command not found`。
+#
+# 优先走 `mise activate`（官方推荐方式，自动处理 shim 路径、env、hook 等，
+# mise 升级时不用改 CI）；如果 mise 本身不在 PATH 里，fallback 到
+# $MISE_DATA_DIR（用户可覆盖）或默认位置的 shims 目录。两条路径都不写死
+# bun 版本，mise upgrade 到新 bun 版本时 CI 零修改即可生效。
+default:
+  tags:
+    - hr_backend_runner
+  before_script:
+    - 'eval "$(mise activate bash 2>/dev/null)" 2>/dev/null || export PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH"'
+    - 'bun --version  # smoke check：确认 bun 可用'
+
+cache:
+  key:
+    files:
+      - bun.lock
+  paths:
+    - .bun-cache/
+    - node_modules/
+
+# ── test stage ──────────────────────────────────────────────
+
+typecheck:
+  stage: test
+  script:
+    - bun install --frozen-lockfile
+    - bun run typecheck
+
+unit-tests:
+  stage: test
+  script:
+    - bun install --frozen-lockfile
+    - bun test
+
+# ── build stage ─────────────────────────────────────────────
+
+build:
+  stage: build
+  script:
+    - bun install --frozen-lockfile
+    - bunx wxt zip
+    - ls -la .output/
+  artifacts:
+    name: "hr-extension-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .output/*.zip
+      - .output/chrome-mv3/
+    expire_in: 30 days
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+
+# ── release stage (tags only) ───────────────────────────────
+# 先把 build 出的 zip 推到 generic package registry，再用 package URL 做 release
+# 的 asset link。原因：job artifact URL 30 天后过期，而 package 不过期。release
+# 页面长期引用 artifact URL 在 artifact 清理后会 dead link。
+#
+# ⚠️ 必须强制 HTTPS：GitLab 服务器 external_url 是 http://，$CI_API_V4_URL 也会是
+# http://，但 nginx 对 HTTP POST/PUT 到 /releases 和 /packages/generic 都会返回
+# 404 (nginx html 页面，请求到不了 GitLab 应用层)。必须把 scheme 强制替换成 https://。
+#
+# 要求 hr_extension 项目的 CI/CD Variables 里设置 GITLAB_TOKEN（CI Variables 不
+# 跨项目继承）。
+
+release:
+  stage: release
+  needs:
+    - job: build
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  script:
+    - 'echo "Creating release $CI_COMMIT_TAG"'
+    - 'if [ -z "$GITLAB_TOKEN" ]; then echo "ERROR: GITLAB_TOKEN not set in hr_extension CI/CD Variables"; exit 1; fi'
+    - 'ZIP_PATH=$(ls .output/*.zip | head -1)'
+    - 'ZIP_NAME=$(basename "$ZIP_PATH")'
+    - 'VERSION=${CI_COMMIT_TAG#v}'
+    - 'API_URL=$(echo "$CI_API_V4_URL" | sed "s|^http://|https://|")'
+    - 'PKG_URL="$API_URL/projects/$CI_PROJECT_ID/packages/generic/hr-extension/$VERSION/$ZIP_NAME"'
+    - 'echo "Zip:     $ZIP_PATH"'
+    - 'echo "Version: $VERSION"'
+    - 'echo "API:     $API_URL"'
+    - 'echo "Package: $PKG_URL"'
+    - 'echo "=== Step 1/2: upload zip to generic package registry ==="'
+    - |
+      curl -fsSL --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+        --upload-file "$ZIP_PATH" "$PKG_URL"
+    - 'echo "=== Step 2/2: create release with package URL as asset link ==="'
+    # Release description 从 CHANGELOG.md 对应 section 抽取，避免"详见 CHANGELOG.md"的废话。
+    # 抽不到时退化为简短占位（不应发生，tag 前应先更新 CHANGELOG）。
+    - |
+      DESCRIPTION=$(python3 scripts/extract-changelog-section.py "$CI_COMMIT_TAG" 2>/dev/null || true)
+      if [ -z "$DESCRIPTION" ]; then
+        echo "WARN: no CHANGELOG section for $CI_COMMIT_TAG, using fallback"
+        DESCRIPTION="HR 助手 $CI_COMMIT_TAG"
+      fi
+    - |
+      curl -fsSL --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+        -X POST "$API_URL/projects/$CI_PROJECT_ID/releases" \
+        --data-urlencode "tag_name=$CI_COMMIT_TAG" \
+        --data-urlencode "name=HR 助手 $CI_COMMIT_TAG" \
+        --data-urlencode "description=$DESCRIPTION" \
+        --data-urlencode "ref=$CI_COMMIT_SHA" \
+        --data-urlencode "assets[links][][name]=$ZIP_NAME" \
+        --data-urlencode "assets[links][][url]=$PKG_URL" \
+        --data-urlencode "assets[links][][link_type]=package"
